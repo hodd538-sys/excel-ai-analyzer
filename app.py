@@ -2,73 +2,119 @@ import streamlit as st
 import pandas as pd
 import google.generativeai as genai
 import os
+import zipfile
+import io
 
-# ضبط عنوان الصفحة
-st.set_page_config(page_title="محلل بيانات المبيعات والمشتريات", layout="wide")
+# ضبط عنوان واجهة التطبيق
+st.set_page_config(page_title="محلل المبيعات والمشتريات بالذكاء الاصطناعي", layout="wide")
 
-st.title("📊 تطبيق تحليل المبيعات والمشتريات بالذكاء الاصطناعي")
+st.title("📊 تطبيق تحليل ملفات المبيعات والمشتريات بالذكاء الاصطناعي")
 
-# إدخال مفتاح API لـ Gemini (يمكن وضعه في البيئة أو إدخاله في التطبيق)
-api_key = os.environ.get("GEMINI_API_KEY") or st.sidebar.text_input("أدخل GEMINI API Key:", type="password")
+# إدخال مفتاح Gemini API من المتغيرات أو من القائمة الجانبية
+api_key = os.environ.get("GEMINI_API_KEY") or st.sidebar.text_input("أدخل مفتاح Gemini API:", type="password")
 
 if api_key:
     genai.configure(api_key=api_key)
 
-# رفع ملف Excel
-uploaded_file = st.file_uploader("قم برفع ملف Excel (يحتوي على بيانات المبيعات والمشتريات)", type=["xlsx", "xls"])
+st.write("قم برفع ملفات Excel مفردة، أو اختر عدة ملفات معاً، أو قم برفع مجلد مضغوط (.zip) يحتوي على جميع البيانات.")
 
-if uploaded_file and api_key:
-    try:
-        # قراءة جميع الصفحات (Sheets)
-        excel_data = pd.read_excel(uploaded_file, sheet_name=None)
-        
-        st.success("تم رفع الملف بنجاح!")
-        
-        # عرض ملخص الصفحات
-        summary_text = ""
-        for sheet_name, df in excel_data.items():
-            st.subheader(f"📄 ورقة العمل: {sheet_name}")
-            st.dataframe(df.head(5)) # عرض أول 5 صفوف
-            
-            # تجهيز ملخص نصي لإرساله للذكاء الاصطناعي
-            summary_text += f"\n--- Sheet: {sheet_name} ---\n"
-            summary_text += f"Columns: {list(df.columns)}\n"
-            summary_text += f"Data Summary:\n{df.describe(include='all').to_string()}\n"
+# رفع ملفات متعددة أو ملف ZIP
+uploaded_files = st.file_uploader(
+    "رفع ملفات Excel أو مجلد مضغوط ZIP:", 
+    type=["xlsx", "xls", "zip"], 
+    accept_multiple_files=True
+)
 
-        # قسم التفاعل مع الذكاء الاصطناعي
-        st.hr()
-        st.header("🤖 سؤال الذكاء الاصطناعي وطلب الإرشادات")
+if uploaded_files and api_key:
+    summary_text = ""
+    processed_files_count = 0
+
+    st.subheader("📋 معاينة البيانات المرفوعة:")
+
+    for uploaded_file in uploaded_files:
+        # إذا كان الملف المرفوع عبارة عن مجلد مضغوط ZIP
+        if uploaded_file.name.endswith(".zip"):
+            st.info(f"📦 جاري فك ضغط المجلد: {uploaded_file.name}")
+            with zipfile.ZipFile(uploaded_file, 'r') as z:
+                for filename in z.namelist():
+                    # تجاهل الملفات المخفية وملفات النظام
+                    if filename.endswith(('.xlsx', '.xls')) and not filename.startswith('__MACOSX') and not filename.startswith('~$'):
+                        with z.open(filename) as f:
+                            try:
+                                file_bytes = io.BytesIO(f.read())
+                                excel_data = pd.read_excel(file_bytes, sheet_name=None)
+                                processed_files_count += 1
+                                st.write(f"📁 **الملف:** `{filename}` (من داخل الـ ZIP)")
+                                
+                                for sheet_name, df in excel_data.items():
+                                    st.caption(f"ورقة العمل: {sheet_name}")
+                                    st.dataframe(df.head(3))
+                                    summary_text += f"\n--- File: {filename} | Sheet: {sheet_name} ---\n"
+                                    summary_text += f"Columns: {list(df.columns)}\n"
+                                    summary_text += f"Summary Data:\n{df.describe(include='all').to_string()}\n"
+                            except Exception as e:
+                                st.warning(f"تعذر قراءة الملف {filename}: {e}")
+
+        # إذا كانت ملفات Excel مباشرة
+        elif uploaded_file.name.endswith(('.xlsx', '.xls')):
+            try:
+                excel_data = pd.read_excel(uploaded_file, sheet_name=None)
+                processed_files_count += 1
+                st.write(f"📁 **الملف:** `{uploaded_file.name}`")
+                
+                for sheet_name, df in excel_data.items():
+                    st.caption(f"ورقة العمل: {sheet_name}")
+                    st.dataframe(df.head(3))
+                    summary_text += f"\n--- File: {uploaded_file.name} | Sheet: {sheet_name} ---\n"
+                    summary_text += f"Columns: {list(df.columns)}\n"
+                    summary_text += f"Summary Data:\n{df.describe(include='all').to_string()}\n"
+            except Exception as e:
+                st.error(f"خطأ في قراءة {uploaded_file.name}: {e}")
+
+    if processed_files_count > 0:
+        st.success(f"تم معالجة {processed_files_count} ملف/ملفات بنجاح!")
+        st.divider()
+
+        # قسم الذكاء الاصطناعي
+        st.header("🤖 تحليل الذكاء الاصطناعي والإرشادات التجاريّة")
         
         user_query = st.text_area(
-            "ما هو سؤالك حول المبيعات والمشتريات؟ (مثال: قارن بين أرباح المبيعات وتكاليف المشتريات، أو قدم إرشادات لتقليل التكاليف)",
-            height=100
+            "اكتب سؤالك أو الطلب الخاص بالمبيعات والمشتريات:",
+            value="قم بتحليل المبيعات والمشتريات، وحدد المنتجات الأكثر ربحية، وقدم إرشادات ونصائح لتقليل التكاليف وزيادة الأرباح.",
+            height=120
         )
-        
-        if st.button("تحليل البيانات"):
-            if user_query:
-                with st.spinner("جاري تحليل البيانات بواسطة الذكاء الاصطناعي..."):
-                    model = genai.GenerativeModel('gemini-1.5-flash')
-                    
-                    prompt = f"""
-                    أنت خبير في تحليل البيانات المالية والتجارية للشركات والمحلات.
-                    بناءً على ملخص بيانات إكسل التالية:
-                    
-                    {summary_text}
-                    
-                    إليك سؤال المستخدم:
-                    {user_query}
-                    
-                    يرجى تقديم تحليل دقيق وإرشادات عملية ومفصلة باللغة العربية بناءً على البيانات.
-                    """
-                    
-                    response = model.generate_content(prompt)
-                    
-                    st.subheader("💡 نتيجة التحليل والإرشادات:")
-                    st.write(response.text)
-            else:
-                st.warning("يرجى كتابة سؤال أو طلب للذكاء الاصطناعي أولاً.")
 
-    except Exception as e:
-        st.error(f"حدث خطأ أثناء قراءة الملف: {e}")
+        if st.button("🚀 بدء التحليل بالذكاء الاصطناعي", type="primary"):
+            if user_query:
+                with st.spinner("جاري قراءة البيانات وإعداد التحليل والإرشادات..."):
+                    try:
+                        model = genai.GenerativeModel('gemini-1.5-flash')
+                        
+                        prompt = f"""
+                        أنت خبير مالي وتجاري متدرب على تحليل بيانات المحلات والمؤسسات التجارية.
+                        بناءً على بيانات المبيعات والمشتريات الملخصة من الملفات التالية:
+
+                        {summary_text}
+
+                        سؤال واستفسار المستخدم:
+                        {user_query}
+
+                        المطلوب:
+                        1. تقديم تحليل شامل ومفصل بالأرقام والاتجاهات بناءً على البيانات.
+                        2. تحديد نقاط القوة والضعف (مثل المنتجات الأكثر/الأقل مبيعات أو هامش الربح).
+                        3. تقديم إرشادات ونصائح عملية وقابلة للتطبيق لتحسين الأرباح وإدارة المشتريات بشكل أفضل.
+                        يرجى تنظيم الإجابة بنقاط واضحة وباللغة العربية.
+                        """
+
+                        response = model.generate_content(prompt)
+
+                        st.subheader("📊 تقرير التحليل والإرشادات:")
+                        st.markdown(response.text)
+
+                    except Exception as e:
+                        st.error(f"حدث خطأ أثناء التواصل مع الذكاء الاصطناعي: {e}")
+            else:
+                st.warning("يرجى إدخال السؤال أو طلب التحليل أولاً.")
+
 elif not api_key:
-    st.info("يرجى إدخال مفتاح Gemini API للمتابعة.")
+    st.info("💡 يرجى إدخال مفتاح Gemini API في الشريط الجانبي أو ضبطه في Environment Variables للبدء.")
