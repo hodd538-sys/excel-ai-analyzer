@@ -88,7 +88,7 @@ if uploaded_files and api_key:
             if user_query:
                 with st.spinner("جاري قراءة البيانات وإعداد التحليل والإرشادات..."):
                     try:
-                        model = genai.GenerativeModel('gemini-1.5-flash')
+                        model = genai.GenerativeModel('gemini-2.5-flash')
                         
                         prompt = f"""
                         أنت خبير مالي وتجاري متدرب على تحليل بيانات المحلات والمؤسسات التجارية.
