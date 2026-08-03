@@ -6,7 +6,7 @@ import zipfile
 import io
 
 # ضبط عنوان واجهة التطبيق
-st.set_page_config(page_title="محلل المبيعات والمشتريات بالذكاء الاصطناعي", layout="wide")
+st.set_page_config(page_title=" Emad  محلل المبيعات والمشتريات بالذكاء الاصطناعي", layout="wide")
 
 st.title("📊 تطبيق تحليل ملفات المبيعات والمشتريات بالذكاء الاصطناعي")
 
